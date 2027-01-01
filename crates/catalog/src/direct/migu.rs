@@ -30,12 +30,26 @@ const MOBILE: Headers<'static> = &[
     ("Referer", "https://m.music.migu.cn/"),
 ];
 
+/// 接口不理会请求的数量，固定每页 20 首，因此按需要的范围连续读取。
 pub(super) async fn search(client: &Client, keyword: &str, page: u32, limit: u32) -> Result<Vec<Song>, CatalogError> {
-    let url = format!(
-        "https://app.c.nf.migu.cn/pc/resource/song/item/search/v1.0?text={}&pageNo={page}&pageSize={limit}",
-        encode(keyword)
-    );
-    Ok(songs(items(&client.get_json(&url, &[]).await?), song))
+    const BATCH: usize = 20;
+    let limit = limit as usize;
+    let start = page.saturating_sub(1) as usize * limit;
+    let (first, skipped) = (start / BATCH, start % BATCH);
+    let mut found = Vec::new();
+    for batch in first..(start + limit).div_ceil(BATCH) {
+        let url = format!(
+            "https://app.c.nf.migu.cn/pc/resource/song/item/search/v1.0?text={}&pageNo={}&pageSize={BATCH}",
+            encode(keyword),
+            batch + 1
+        );
+        let reply = client.get_json(&url, &[]).await?;
+        found.extend_from_slice(items(&reply));
+        if items(&reply).len() < BATCH {
+            break;
+        }
+    }
+    Ok(songs(found.iter().skip(skipped).take(limit), song))
 }
 
 pub(super) async fn board_songs(client: &Client, id: &str) -> Result<Vec<Song>, CatalogError> {
@@ -181,7 +195,7 @@ mod tests {
         let (client, recording) = Recording::client(&[reply]);
         let found = search(&client, "歌", 1, 30).await.unwrap();
 
-        assert!(recording.url().ends_with("?text=%E6%AD%8C&pageNo=1&pageSize=30"));
+        assert!(recording.url().ends_with("?text=%E6%AD%8C&pageNo=1&pageSize=20"));
         let song = &found[0];
         assert_eq!((song.singer().unwrap(), song.album().unwrap()), ("甲".into(), "专辑".into()));
         assert_eq!(song.cover_url().unwrap(), "https://d.musicapp.migu.cn/a.webp");
@@ -246,5 +260,23 @@ mod tests {
         );
         assert_eq!(lyric(&client, &song).await.unwrap().original, "原文");
         assert_eq!((recording.url().as_str(), recording.sent().len()), ("http://l", 1));
+    }
+
+    #[tokio::test]
+    async fn search_pages_are_cut_from_fixed_batches() {
+        let batch = |ids: std::ops::Range<u32>| {
+            serde_json::Value::from_iter(ids.map(|id| serde_json::json!({ "songId": id, "songName": "歌" })))
+                .to_string()
+        };
+        let (client, recording) = Recording::client(&[&batch(20..40), &batch(40..55)]);
+        let found = search(&client, "歌", 2, 30).await.unwrap();
+        let ids: Vec<_> = found.iter().map(|song| song.songmid().unwrap().into_owned()).collect();
+        assert_eq!(ids, (30..55).map(|id| id.to_string()).collect::<Vec<_>>());
+        let pages: Vec<_> = recording.sent().iter().map(|sent| sent.url.contains("&pageNo=2&")).collect();
+        assert_eq!(pages, [true, false]);
+
+        let (client, recording) = Recording::client(&[&batch(0..20)]);
+        assert_eq!(search(&client, "歌", 1, 8).await.unwrap().len(), 8);
+        assert_eq!(recording.sent().len(), 1);
     }
 }
