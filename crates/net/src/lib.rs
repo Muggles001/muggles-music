@@ -9,7 +9,7 @@ mod error;
 mod request;
 mod tls;
 
-pub use client::{Http, NetConfig};
+pub use client::{Http, NetConfig, ProxyLookup};
 pub use download::{Download, ResumePoint};
 pub use error::NetError;
 pub use request::{Body, Request, Response};

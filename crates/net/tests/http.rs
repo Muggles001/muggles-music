@@ -2,7 +2,7 @@
 
 mod server;
 
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use model::FailureKind;
 use net::{Body, Http, NetConfig, NetError, Request, ResumePoint};
@@ -263,4 +263,20 @@ async fn asks_the_user_to_check_the_clock_when_the_certificate_date_is_wrong() {
         assert!(matches!(error, NetError::CertificateDate { .. }), "{error:?}");
         assert_eq!(error.kind(), FailureKind::NeedsUser);
     }
+}
+
+#[tokio::test]
+async fn uses_the_proxy_only_for_addresses_that_need_it() {
+    let proxy = Server::start(vec![ok("经过代理")]).await;
+    let direct = Server::start(vec![ok("直接连接")]).await;
+    let address = proxy.url.clone();
+    let lookup = move |url: &str| url.starts_with("http://far.test/").then(|| address.clone());
+    let http = Http::new(NetConfig { proxy: Some(Arc::new(lookup)), ..config() }).unwrap();
+
+    let reply = http.get(&Request::new("http://far.test/song")).await.unwrap();
+    assert_eq!(&reply.body[..], "经过代理".as_bytes());
+    assert!(proxy.request(0).starts_with("get http://far.test/song http/1.1"));
+
+    let reply = http.get(&Request::new(&direct.url)).await.unwrap();
+    assert_eq!(&reply.body[..], "直接连接".as_bytes());
 }

@@ -1,14 +1,19 @@
-use std::{future::Future, path::PathBuf, time::Duration};
+use std::{future::Future, path::PathBuf, sync::Arc, time::Duration};
 
 use reqwest::{
-    Client, Method, RequestBuilder,
+    Client, Method, Proxy, RequestBuilder,
     header::{ACCEPT_ENCODING, CONTENT_TYPE, HeaderValue},
 };
 use tokio::time::{sleep, timeout};
 
 use crate::{Body, Download, NetError, Request, Response, ResumePoint, tls};
 
+/// 由目标地址查询代理地址，如 `http://127.0.0.1:8080`。
+pub type ProxyLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 pub struct NetConfig {
+    /// 每次连接前查询代理；没有时直接连接。
+    pub proxy: Option<ProxyLookup>,
     /// 存放系统根证书的目录，不存在的会忽略。
     pub system_root_dirs: Vec<PathBuf>,
     pub connect_timeout: Duration,
@@ -23,6 +28,7 @@ pub struct NetConfig {
 impl Default for NetConfig {
     fn default() -> Self {
         Self {
+            proxy: None,
             // Android 14 起系统证书随 conscrypt 模块更新，旧目录不再是最新的
             system_root_dirs: ["/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"]
                 .map(PathBuf::from)
@@ -46,13 +52,15 @@ pub struct Http {
 impl Http {
     /// 会读取系统证书，应在后台线程创建。
     pub fn new(config: NetConfig) -> Result<Self, NetError> {
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .tls_backend_preconfigured(tls::client_config(&config.system_root_dirs)?)
             .connect_timeout(config.connect_timeout)
             .read_timeout(config.read_timeout)
-            .referer(false)
-            .build()
-            .map_err(|_| NetError::Setup)?;
+            .referer(false);
+        if let Some(lookup) = config.proxy {
+            builder = builder.proxy(Proxy::custom(move |url| lookup(url.as_str())));
+        }
+        let client = builder.build().map_err(|_| NetError::Setup)?;
         Ok(Self { client, total_timeout: config.total_timeout, retry_delays: config.retry_delays })
     }
 
