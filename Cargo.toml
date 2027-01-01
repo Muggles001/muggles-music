@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 catalog = { path = "crates/catalog" }
+lyrics = { path = "crates/lyrics" }
 model = { path = "crates/model" }
 net = { path = "crates/net" }
 platform = { path = "crates/platform" }

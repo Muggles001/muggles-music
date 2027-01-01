@@ -1395,6 +1395,7 @@ dependencies = [
  "getrandom 0.4.4",
  "libc",
  "log",
+ "lyrics",
  "model",
  "ndk",
  "net",

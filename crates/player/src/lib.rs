@@ -1,4 +1,4 @@
-//! 播放：队列、换源、解码、输出和系统媒体控制。
+//! 播放：队列、换源、解码、输出、当前歌词和系统媒体控制。
 //!
 //! 唯一入口是 [`Player::start`]。用 [`PlayerHandle`] 发命令并订阅状态，
 //! 全部丢弃后停止播放并退出。
@@ -13,6 +13,7 @@ mod decode;
 mod engine;
 mod error;
 mod loading;
+mod lyrics;
 #[allow(unsafe_code)]
 mod output;
 mod queue;
@@ -38,6 +39,7 @@ use store::Store;
 use tokio::sync::{broadcast, mpsc, watch};
 
 pub use error::PlayerError;
+pub use lyrics::{LyricsCommand, LyricsState, LyricsStatus};
 pub use queue::PlayMode;
 pub use sleep_timer::{SleepStatus, SleepTimer};
 pub use spectrum::{SPECTRUM_BANDS, Spectrum};
@@ -46,12 +48,14 @@ pub use state::{PlayStatus, PlayerCommand, PlayerEvent, PlayerState};
 use crate::{
     controller::{Controller, Input, Session},
     engine::Engine,
+    lyrics::{Follower, LyricSource, Request},
     output::OpenOutput,
     resolve::{Lookup, Resolver, Services},
     spectrum::Analyzer,
 };
 
 const COMMAND_QUEUE: usize = 32;
+const LYRICS_QUEUE: usize = 8;
 const EVENT_QUEUE: usize = 16;
 
 pub struct PlayerDeps {
@@ -68,8 +72,8 @@ pub struct Player;
 impl Player {
     /// 恢复上次的队列，处于暂停状态。需要在 Tokio 运行环境中调用。
     pub fn start(deps: PlayerDeps) -> Result<PlayerHandle, PlayerError> {
-        let services = Services { catalog: deps.catalog, sources: deps.sources };
-        let handle = start(deps.store, deps.http, services, deps.read_ahead, Box::new(output::open))?;
+        let services = Services { catalog: deps.catalog.clone(), sources: deps.sources };
+        let handle = start(deps.store, deps.http, services, deps.catalog, deps.read_ahead, Box::new(output::open))?;
         #[cfg(target_os = "android")]
         system::connect(&handle);
         Ok(handle)
@@ -80,6 +84,7 @@ fn start(
     store: Arc<Store>,
     http: Http,
     lookup: impl Lookup,
+    lyric_source: Arc<impl LyricSource>,
     read_ahead: usize,
     open_output: OpenOutput,
 ) -> Result<PlayerHandle, PlayerError> {
@@ -91,6 +96,10 @@ fn start(
     let (snapshot, latest_snapshot) = watch::channel(session.snapshot());
     let engine = Engine::start(open_output, Analyzer::new(spectrum.clone()))?;
     tokio::spawn(saver::run(store.clone(), latest_snapshot));
+    let (lyrics, _) = watch::channel(LyricsState::default());
+    let (lyrics_requests, requests) = mpsc::channel(LYRICS_QUEUE);
+    let follower = Follower::new(lyric_source, store.clone(), latest_state.clone(), lyrics.clone());
+    tokio::spawn(follower.run(requests));
     let controller = Controller {
         store,
         http,
@@ -103,7 +112,7 @@ fn start(
         session,
     };
     tokio::spawn(controller.run(inputs));
-    Ok(PlayerHandle { commands, state: latest_state, events, spectrum })
+    Ok(PlayerHandle { commands, state: latest_state, events, spectrum, lyrics, lyrics_requests })
 }
 
 /// 可廉价复制，副本控制同一个播放器。
@@ -113,6 +122,8 @@ pub struct PlayerHandle {
     state: watch::Receiver<PlayerState>,
     events: broadcast::Sender<PlayerEvent>,
     spectrum: watch::Sender<Spectrum>,
+    lyrics: watch::Sender<LyricsState>,
+    lyrics_requests: mpsc::Sender<Request>,
 }
 
 impl PlayerHandle {
@@ -132,6 +143,24 @@ impl PlayerHandle {
     /// 有人订阅时才计算频谱，不用时应及时丢弃。
     pub fn spectrum(&self) -> watch::Receiver<Spectrum> {
         self.spectrum.subscribe()
+    }
+
+    /// 有人订阅时才下载歌词，不用时应及时丢弃。
+    pub fn lyrics(&self) -> watch::Receiver<LyricsState> {
+        let latest = self.lyrics.subscribe();
+        self.request_lyrics(Request::Watch);
+        latest
+    }
+
+    /// 不会等待，与 [`Self::send`] 相同。
+    pub fn send_lyrics(&self, command: LyricsCommand) {
+        self.request_lyrics(Request::User(command));
+    }
+
+    fn request_lyrics(&self, request: Request) {
+        if self.lyrics_requests.try_send(request).is_err() {
+            log::warn!("没有及时处理歌词操作");
+        }
     }
 
     fn forward(&self, input: Input) {

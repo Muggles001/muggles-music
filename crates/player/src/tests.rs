@@ -20,8 +20,9 @@ use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 
 use crate::{
-    PlayMode, PlayStatus, PlayerCommand, PlayerError, PlayerEvent, PlayerHandle, PlayerState, SleepTimer,
+    LyricsStatus, PlayMode, PlayStatus, PlayerCommand, PlayerError, PlayerEvent, PlayerHandle, PlayerState, SleepTimer,
     controller::Input,
+    lyrics::tests::Fake as Lyrics,
     output::{CHANNELS, OpenOutput, Output, Ring},
     resolve::tests::{Fake, song},
     start,
@@ -257,8 +258,9 @@ impl App {
         let store = Arc::new(Store::open(dir.path()).unwrap().store);
         prepare(&store);
         let http = Http::new(NetConfig { system_root_dirs: Vec::new(), ..NetConfig::default() }).unwrap();
+        let lyrics = Lyrics { lyrics: vec![("b", "[00:01]第二首")], ..Lyrics::default() };
         let speakers = Speakers::default();
-        let player = start(store.clone(), http, fake, 1024 * 1024, speakers.opener()).unwrap();
+        let player = start(store.clone(), http, fake, Arc::new(lyrics), 1024 * 1024, speakers.opener()).unwrap();
         Self { player, store, speakers, media, _dir: dir }
     }
 
@@ -550,4 +552,17 @@ async fn sound_is_measured_while_someone_is_listening() {
     app.play(&["a"]);
     let is_loud = |heard: &crate::Spectrum| heard.level > 0.5 && heard.bands.iter().any(|band| *band > 0.3);
     assert!(timeout(Duration::from_secs(5), spectrum.wait_for(is_loud)).await.is_ok());
+}
+
+#[tokio::test]
+async fn lyrics_change_with_the_song_while_someone_is_watching() {
+    let app = App::start(&[]);
+    app.play(&["a", "b"]);
+    app.until_playing(0).await;
+    let mut lyrics = app.player.lyrics();
+    app.player.send(PlayerCommand::Next);
+    let shown = lyrics
+        .wait_for(|lyrics| matches!(&lyrics.status, LyricsStatus::Ready(text) if **text != ::lyrics::Lyrics::Empty));
+    let song = timeout(Duration::from_secs(5), shown).await.unwrap().unwrap().song.clone().unwrap();
+    assert_eq!(song.songmid().unwrap(), "b");
 }
