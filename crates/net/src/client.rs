@@ -58,22 +58,33 @@ impl Http {
 
     /// 连接失败、中断、超时和 502、503、504 会自动重试。
     pub async fn get(&self, request: &Request) -> Result<Response, NetError> {
-        let builder = self.prepare(Method::GET, request)?;
-        let attempt = || self.fetch(&builder, request.max_bytes);
-        let should_retry = |result: &Result<Response, NetError>| match result {
-            Ok(response) => matches!(response.status, 502..=504),
-            Err(error) => is_transient(error),
-        };
-        self.with_deadline(request, self.with_retry(attempt, should_retry)).await
+        self.send("GET", request, None).await
     }
 
     /// 只在没能连上服务器时重试；请求可能已送达时不会重发。
     pub async fn post(&self, request: &Request, body: Body) -> Result<Response, NetError> {
+        self.send("POST", request, Some(body)).await
+    }
+
+    /// 使用任意方法。`GET` 和 `HEAD` 的重试规则同 [`Self::get`]，其余同 [`Self::post`]。
+    pub async fn send(&self, method: &str, request: &Request, body: Option<Body>) -> Result<Response, NetError> {
+        let method = Method::from_bytes(method.as_bytes()).map_err(|_| NetError::InvalidRequest)?;
+        let is_repeatable = matches!(method, Method::GET | Method::HEAD);
         let mut headers = request.headers()?;
-        headers.entry(CONTENT_TYPE).or_insert(HeaderValue::from_static(body.content_type));
-        let builder = self.client.post(request.url()?).headers(headers).body(body.bytes);
+        let mut builder = self.client.request(method, request.url()?);
+        if let Some(body) = body {
+            if let Some(content_type) = body.content_type {
+                headers.entry(CONTENT_TYPE).or_insert(HeaderValue::from_static(content_type));
+            }
+            builder = builder.body(body.bytes);
+        }
+        let builder = builder.headers(headers);
         let attempt = || self.fetch(&builder, request.max_bytes);
-        let should_retry = |result: &Result<Response, NetError>| matches!(result, Err(NetError::Connect));
+        let should_retry = |result: &Result<Response, NetError>| match result {
+            Ok(response) => is_repeatable && matches!(response.status, 502..=504),
+            Err(NetError::Connect) => true,
+            Err(error) => is_repeatable && is_transient(error),
+        };
         self.with_deadline(request, self.with_retry(attempt, should_retry)).await
     }
 
@@ -95,10 +106,6 @@ impl Http {
             Err(error) => is_transient(error) || matches!(error, NetError::Status(502..=504)),
         };
         self.with_deadline(request, self.with_retry(attempt, should_retry)).await
-    }
-
-    fn prepare(&self, method: Method, request: &Request) -> Result<RequestBuilder, NetError> {
-        Ok(self.client.request(method, request.url()?).headers(request.headers()?))
     }
 
     async fn fetch(&self, builder: &RequestBuilder, max_bytes: usize) -> Result<Response, NetError> {

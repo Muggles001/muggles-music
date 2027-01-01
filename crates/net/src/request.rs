@@ -56,21 +56,25 @@ impl Request {
     }
 }
 
-/// POST 的内容。请求头里没有 `Content-Type` 时使用这里的类型。
+/// 请求内容。请求头里没有 `Content-Type` 时使用这里的类型。
 #[derive(Clone)]
 pub struct Body {
-    pub(crate) content_type: &'static str,
+    pub(crate) content_type: Option<&'static str>,
     pub(crate) bytes: Bytes,
 }
 
 impl Body {
     pub fn json(text: impl Into<Bytes>) -> Self {
-        Self { content_type: "application/json; charset=utf-8", bytes: text.into() }
+        Self { content_type: Some("application/json; charset=utf-8"), bytes: text.into() }
     }
 
     /// 已编码的表单内容。
     pub fn form(text: impl Into<Bytes>) -> Self {
-        Self { content_type: "application/x-www-form-urlencoded", bytes: text.into() }
+        Self { content_type: Some("application/x-www-form-urlencoded"), bytes: text.into() }
+    }
+
+    pub fn empty() -> Self {
+        Self { content_type: None, bytes: Bytes::new() }
     }
 }
 
@@ -87,6 +91,11 @@ impl Response {
     /// 非 2xx 状态转为错误。
     pub fn into_success(self) -> Result<Self, NetError> {
         if (200..300).contains(&self.status) { Ok(self) } else { Err(NetError::Status(self.status)) }
+    }
+
+    /// 状态码的标准说明，例如 `Not Found`。
+    pub fn status_text(&self) -> &'static str {
+        reqwest::StatusCode::from_u16(self.status).ok().and_then(|status| status.canonical_reason()).unwrap_or("")
     }
 
     pub fn header(&self, name: &str) -> Option<&str> {
