@@ -3,9 +3,15 @@
 
 mod core;
 
-use std::{error::Error, os::unix::net::UnixStream, path::Path, sync::Arc, thread};
+use std::{
+    error::Error,
+    os::unix::net::UnixStream,
+    path::Path,
+    sync::{Arc, mpsc},
+    thread,
+};
 
-use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent};
+use android_activity::AndroidApp;
 use android_logger::{Config, FilterBuilder};
 use log::LevelFilter;
 use net::{Http, NetConfig, NetError};
@@ -13,31 +19,21 @@ use net::{Http, NetConfig, NetError};
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     start_logging();
-    // 打开数据会读写磁盘，不能占用界面线程
     let data_dir = app.internal_data_path().and_then(|files| files.parent().map(Path::to_owned));
+    let (sender, services) = mpsc::channel();
+    // 打开数据会读写磁盘，不能占用界面线程
     let startup = thread::spawn(move || {
-        let result = data_dir.ok_or_else(|| "没有数据目录".into()).and_then(|dir| core::start(&dir));
-        if let Err(error) = result {
-            log::error!("启动失败: {error}");
+        match data_dir.ok_or_else(|| "没有数据目录".into()).and_then(|dir| core::start(&dir)) {
+            // 界面可能已经关闭，此时不需要再送去
+            Ok(ready) => drop(ready.map(|services| sender.send(services))),
+            Err(error) => log::error!("启动失败: {error}"),
         }
     });
-
-    let mut running = true;
-    while running {
-        app.poll_events(None, |event| match event {
-            PollEvent::Main(MainEvent::Destroy) => running = false,
-            PollEvent::Main(MainEvent::InputAvailable) => return_input(&app),
-            _ => {}
-        });
-    }
+    let shown = ui::run(app, services);
     let _ = startup.join();
-}
-
-/// 把按键交还系统处理，例如返回和媒体键。一直不读取会被系统当作没有响应。
-fn return_input(app: &AndroidApp) {
-    match app.input_events_iter() {
-        Ok(mut events) => while events.next(|_| InputStatus::Unhandled) {},
-        Err(error) => log::warn!("无法读取按键: {error}"),
+    match shown {
+        Ok(level) => drop(level.map(core::keep_level)),
+        Err(error) => log::error!("无法显示界面: {error}"),
     }
 }
 

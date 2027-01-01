@@ -1,0 +1,17 @@
+// 颜色、字号和动画时长。页面只使用这里的值。
+export global Theme {
+    // 960×540 设计尺寸中的一个单位。电视的系统密度各不相同，因此不使用逻辑像素
+    in-out property <length> unit: 1px;
+
+    // 随封面变化
+    in property <color> base: #c9efdd;
+    in property <color> ink: #10271c;
+    in property <color> subtle: #24513f;
+
+    // Android 8 和 9 的系统字体表不完整，必须写明名称才能显示中文
+    out property <string> font: "Noto Sans CJK SC";
+    out property <length> title: 22 * unit;
+    out property <length> body: 15 * unit;
+
+    out property <duration> recolor: 700ms;
+}

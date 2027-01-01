@@ -17,6 +17,7 @@ platform = { path = "crates/platform" }
 player = { path = "crates/player" }
 source = { path = "crates/source" }
 store = { path = "crates/store" }
+ui = { path = "crates/ui" }
 visual = { path = "crates/visual" }
 
 aes = "0.9.4"
@@ -46,6 +47,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.158", features = ["preserve_order"] }
 sha1 = "0.11"
 sha2 = "0.11"
+slint = { version = "=1.19.1", default-features = false, features = ["compat-1-18", "std"] }
+slint-build = "=1.19.1"
 swash = { version = "0.2.11", default-features = false, features = ["render", "scale", "std"] }
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "flac", "isomp4", "mp3"] }
 tempfile = "3"

@@ -1,0 +1,30 @@
+import { Area, PlayerPage } from "player.slint";
+import { Theme } from "theme.slint";
+
+export { Area, Theme }
+
+export component MainWindow inherits Window {
+    in property <image> backdrop <=> page.backdrop;
+    in property <image> disc <=> page.disc;
+    in property <image> lyrics <=> page.lyrics;
+    in property <Area> disc-area <=> page.disc-area;
+    in property <Area> lyrics-area <=> page.lyrics-area;
+    in property <string> song-title <=> page.title;
+    in property <string> singer <=> page.singer;
+    in property <bool> has-song <=> page.has-song;
+    in property <bool> has-no-lyrics <=> page.has-no-lyrics;
+    callback toggle <=> page.toggle;
+
+    property <length> unit: root.height / 540;
+    changed unit => { Theme.unit = root.unit; }
+    init => { Theme.unit = root.unit; }
+
+    background: Theme.base;
+    default-font-family: Theme.font;
+    forward-focus: page;
+
+    page := PlayerPage {
+        width: 100%;
+        height: 100%;
+    }
+}

@@ -21,6 +21,7 @@ player.workspace = true
 source.workspace = true
 store.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+ui.workspace = true
 
 [lints]
 workspace = true

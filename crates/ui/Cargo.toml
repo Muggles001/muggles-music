@@ -1,0 +1,29 @@
+[package]
+name = "ui"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+catalog.workspace = true
+log.workspace = true
+lyrics.workspace = true
+model.workspace = true
+player.workspace = true
+slint.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+visual.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { workspace = true, features = ["backend-android-activity-06"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+[lints]
+workspace = true

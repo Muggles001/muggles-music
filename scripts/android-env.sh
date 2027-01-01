@@ -16,6 +16,7 @@ set_target() { # Rust 目标名 clang 目标名
     upper=$(echo "$name" | tr '[:lower:]' '[:upper:]')
     export "CARGO_TARGET_${upper}_LINKER=$tools/$2$min_sdk-clang"
     export "CC_$name=$tools/$2$min_sdk-clang"
+    export "CXX_$name=$tools/$2$min_sdk-clang++"
     export "AR_$name=$tools/llvm-ar"
     export "BINDGEN_EXTRA_CLANG_ARGS_$name=--sysroot=$tools/../sysroot --target=$2$min_sdk"
 }
@@ -24,5 +25,15 @@ export LIBCLANG_PATH="$tools/../lib"
 set_target aarch64-linux-android aarch64-linux-android
 set_target armv7-linux-androideabi armv7a-linux-androideabi
 set_target x86_64-linux-android x86_64-linux-android
+
+# 界面库用 Skia 绘制。官方没有提供安卓的预编译版本，需要 ninja 从源码编译
+ninja=${SKIA_NINJA_COMMAND:-$(command -v ninja || ls "$sdk"/cmake/*/bin/ninja 2>/dev/null | tail -1)}
+if [ -z "$ninja" ]; then
+    echo "没有找到 ninja，请安装 ninja 或 SDK 中的 CMake，也可以设置 SKIA_NINJA_COMMAND。" >&2
+    exit 1
+fi
+export SKIA_NINJA_COMMAND=$ninja FORCE_SKIA_BUILD=1
+export ANDROID_NDK="$sdk/ndk/$ndk_version" ANDROID_JAR="$sdk/platforms/android-36/android.jar"
+export ANDROID_NDK_HOME=$ANDROID_NDK ANDROID_NDK_ROOT=$ANDROID_NDK
 
 export PATH="$HOME/.cargo/bin:$PATH"

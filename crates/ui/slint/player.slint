@@ -1,0 +1,89 @@
+import { Strings } from "strings.slint";
+import { Theme } from "theme.slint";
+
+// 1920×1080 设计尺寸中的区域。
+export struct Area { x: float, y: float, width: float, height: float }
+
+component Layer inherits Image {
+    in property <Area> area;
+    x: root.area.x * Theme.unit / 2;
+    y: root.area.y * Theme.unit / 2;
+    width: root.area.width * Theme.unit / 2;
+    height: root.area.height * Theme.unit / 2;
+    image-fit: fill;
+}
+
+export component PlayerPage {
+    in property <image> backdrop;
+    in property <image> disc;
+    in property <image> lyrics;
+    in property <Area> disc-area;
+    in property <Area> lyrics-area;
+    in property <string> title;
+    in property <string> singer;
+    in property <bool> has-song;
+    in property <bool> has-no-lyrics;
+    callback toggle();
+
+    property <color> ink: Theme.ink;
+    property <color> subtle: Theme.subtle;
+    animate ink, subtle { duration: Theme.recolor; }
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return) {
+                root.toggle();
+                return accept;
+            }
+            // 返回键交给系统，离开界面后音乐继续播放
+            reject
+        }
+    }
+
+    Image {
+        source: root.backdrop;
+        width: 100%;
+        height: 100%;
+        image-fit: fill;
+    }
+
+    Layer {
+        source: root.disc;
+        area: root.disc-area;
+    }
+
+    Layer {
+        source: root.lyrics;
+        area: root.lyrics-area;
+    }
+
+    Text {
+        x: 524 * Theme.unit;
+        y: 45.5 * Theme.unit;
+        width: 396 * Theme.unit;
+        text: root.title;
+        color: root.ink;
+        font-size: Theme.title;
+        font-weight: 800;
+        overflow: elide;
+    }
+
+    Text {
+        x: 524 * Theme.unit;
+        y: 75 * Theme.unit;
+        width: 396 * Theme.unit;
+        text: root.singer;
+        color: root.subtle;
+        font-size: Theme.body;
+        overflow: elide;
+    }
+
+    if !root.has-song || root.has-no-lyrics: Text {
+        x: 524 * Theme.unit;
+        y: 258 * Theme.unit;
+        text: root.has-song ? Strings.no-lyrics : Strings.nothing-playing;
+        color: root.subtle;
+        font-size: Theme.body;
+    }
+}
