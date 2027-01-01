@@ -8,7 +8,8 @@ use std::{
 use rusqlite::Connection;
 
 use crate::{
-    Credentials, Library, Session, Settings, StoreError, backup::Backups, credentials, database, library, migrate,
+    Credentials, FileCache, Library, Session, Settings, StoreError, backup::Backups, credentials, database, library,
+    migrate,
 };
 
 const MAIN_UPGRADES: database::Upgrades = &[
@@ -52,6 +53,7 @@ pub struct Store {
     main: Mutex<Connection>,
     private: Mutex<Connection>,
     backups: Backups,
+    artwork: FileCache,
 }
 
 impl Store {
@@ -94,7 +96,12 @@ impl Store {
         legacy.import_private(&mut private.connection)?;
         credentials::settle_backend_mode(&private.connection)?;
 
-        let store = Self { main: Mutex::new(main.connection), private: Mutex::new(private.connection), backups };
+        let store = Self {
+            main: Mutex::new(main.connection),
+            private: Mutex::new(private.connection),
+            backups,
+            artwork: FileCache::artwork(data_dir.join("cache")),
+        };
         Ok(Opened { store, notices })
     }
 
@@ -112,6 +119,11 @@ impl Store {
 
     pub fn credentials(&self) -> Credentials<'_> {
         Credentials { store: self }
+    }
+
+    /// 下载过的封面。
+    pub fn artwork_cache(&self) -> FileCache {
+        self.artwork.clone()
     }
 
     pub(crate) fn main(&self) -> MutexGuard<'_, Connection> {

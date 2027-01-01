@@ -1,6 +1,7 @@
-//! 搜索、榜单、歌单和歌词。数据来自 LXserver 或直接来自各音乐平台，调用方不需要区分。
+//! 搜索、榜单、歌单、歌词和封面。数据来自 LXserver 或直接来自各音乐平台，调用方不需要区分。
 #![forbid(unsafe_code)]
 
+mod artwork;
 mod client;
 mod direct;
 mod error;
@@ -9,10 +10,11 @@ mod server;
 
 use std::sync::Arc;
 
-use model::{BackendMode, LyricText, MusicPlatform, Playlist, ServerUrl, Song};
+use model::{BackendMode, LyricText, MusicPlatform, Picture, Playlist, ServerUrl, Song};
 use net::Http;
 use store::Store;
 
+use artwork::Artwork;
 use client::Client;
 use direct::Direct;
 pub use error::CatalogError;
@@ -25,6 +27,7 @@ pub struct Catalog {
     backend: Backend,
     /// 两种后端都用它按歌名补充歌词和封面。
     client: Client,
+    artwork: Artwork,
 }
 
 enum Backend {
@@ -56,6 +59,7 @@ impl Catalog {
     /// 按已保存的后端模式建立。切换模式或修改服务器地址后需要重新建立。
     pub fn connect(store: Arc<Store>, http: Http) -> Result<Self, CatalogError> {
         let client = Client::live(http.clone());
+        let artwork = Artwork::new(http.clone(), store.artwork_cache());
         let backend = match store.credentials().backend_mode()?.ok_or(CatalogError::NotConfigured)? {
             BackendMode::DirectSource => Backend::Direct(Direct::new(client.clone())),
             BackendMode::LxServer => {
@@ -63,7 +67,7 @@ impl Catalog {
                 Backend::Server(LxServer::new(store, http, address.ok_or(CatalogError::NotConfigured)?))
             }
         };
-        Ok(Self { backend, client })
+        Ok(Self { backend, client, artwork })
     }
 
     /// 只有服务器才有的操作：播放地址和云端歌单。直连时返回 `None`。
@@ -148,6 +152,11 @@ impl Catalog {
     /// 按歌名补充资料。`name` 可以是“歌手 - 歌名”，也可以带文件后缀。
     pub async fn find_by_name(&self, name: &str) -> Result<Option<SongMatch>, CatalogError> {
         direct::netease::find_by_name(&self.client, name).await
+    }
+
+    /// 读取封面，取正中的正方形，边长不超过 `size`。下载过的会留在本机，不必每次联网。
+    pub async fn artwork(&self, url: &str, size: u32) -> Result<Picture, CatalogError> {
+        self.artwork.load(url, size).await
     }
 }
 

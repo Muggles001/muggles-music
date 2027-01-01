@@ -26,6 +26,7 @@ bytes = "1"
 cbc = { version = "0.2.1", features = ["alloc", "block-padding"] }
 flate2 = "1"
 getrandom = { version = "0.4.4", features = ["sys_rng"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 jni = "0.22.5"
 libc = "0.2"
 log = "0.4"

@@ -1,8 +1,12 @@
 #![allow(clippy::unwrap_used)]
 
-use std::sync::{Arc, Mutex};
+use std::{
+    io::Cursor,
+    sync::{Arc, Mutex},
+};
 
 use catalog::{Catalog, CatalogError, sign_in};
+use image::{ImageFormat, Rgb, RgbImage};
 use model::{BackendMode, FailureKind, MusicPlatform::Netease, Quality, Song};
 use net::{Http, NetConfig};
 use store::{Account, Store};
@@ -19,11 +23,11 @@ struct Server {
 }
 
 impl Server {
-    async fn start(replies: &[(u16, &str)]) -> Self {
+    async fn start<B: AsRef<[u8]>>(replies: &[(u16, B)]) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/base", listener.local_addr().unwrap());
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let replies: Vec<(u16, String)> = replies.iter().map(|(status, body)| (*status, (*body).to_owned())).collect();
+        let replies: Vec<_> = replies.iter().map(|(status, body)| (*status, body.as_ref().to_owned())).collect();
         let log = requests.clone();
         tokio::spawn(async move {
             for (status, body) in replies {
@@ -34,9 +38,8 @@ impl Server {
                 }
                 log.lock().unwrap().push(String::from_utf8(received).unwrap());
                 let length = body.len();
-                let reply =
-                    format!("HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}");
-                stream.write_all(reply.as_bytes()).await.unwrap();
+                let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
+                stream.write_all(&[head.as_bytes(), &body].concat()).await.unwrap();
             }
         });
         Self { url, requests }
@@ -208,4 +211,18 @@ async fn needs_a_saved_mode_and_address() {
     assert!(direct.server().is_none());
     assert_eq!(direct.boards(Netease).await.unwrap()[0].id, "wy__19723756");
     assert_eq!(direct.hot_searches(Netease).await.unwrap().len(), 8);
+}
+
+#[tokio::test]
+async fn artwork_is_downloaded_once_and_broken_replies_are_not_kept() {
+    let mut png = Cursor::new(Vec::new());
+    RgbImage::from_pixel(1, 1, Rgb([1, 2, 3])).write_to(&mut png, ImageFormat::Png).unwrap();
+    let server = Server::start(&[(200, &b"<html>"[..]), (200, png.get_ref())]).await;
+    let (catalog, _store, _dir) = connect(&account(&server, "t"));
+    let url = format!("{}/cover", server.url);
+    assert!(catalog.artwork(&url, 500).await.is_err());
+    for _ in 0..2 {
+        assert_eq!(catalog.artwork(&url, 500).await.unwrap().pixels(), [1, 2, 3, 255]);
+    }
+    assert!(server.line(1) == "GET /base/cover" && !server.request(1).contains("user"));
 }
