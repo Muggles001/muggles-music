@@ -9,9 +9,11 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+catalog = { path = "crates/catalog" }
 model = { path = "crates/model" }
 net = { path = "crates/net" }
 platform = { path = "crates/platform" }
+player = { path = "crates/player" }
 source = { path = "crates/source" }
 store = { path = "crates/store" }
 
@@ -26,6 +28,7 @@ jni = "0.22.5"
 libc = "0.2"
 log = "0.4"
 md-5 = "0.11.0"
+ndk = { version = "0.9", default-features = false, features = ["audio", "media"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 reqwest = { version = "0.13.6", default-features = false, features = ["gzip", "http2", "rustls-no-provider", "stream"] }
 rquickjs = { version = "0.15.0", default-features = false, features = ["std"] }
@@ -37,6 +40,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.158", features = ["preserve_order"] }
 sha1 = "0.11"
 sha2 = "0.11"
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "flac", "isomp4", "mp3"] }
 tempfile = "3"
 thiserror = "2.0.30"
 tokio = { version = "1.55.1", features = ["time"] }
