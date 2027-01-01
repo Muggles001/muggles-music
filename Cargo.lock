@@ -91,11 +91,14 @@ version = "0.0.0"
 dependencies = [
  "android-activity",
  "android_logger",
+ "catalog",
  "log",
  "net",
  "platform",
+ "player",
  "source",
  "store",
+ "tokio",
 ]
 
 [[package]]

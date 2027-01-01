@@ -13,11 +13,14 @@ crate-type = ["cdylib"]
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity.workspace = true
 android_logger.workspace = true
+catalog.workspace = true
 log.workspace = true
 net.workspace = true
 platform.workspace = true
+player.workspace = true
 source.workspace = true
 store.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true
