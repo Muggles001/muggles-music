@@ -109,3 +109,6 @@ app/.DS_Store
 /.impeccable/
 /gemini-*.zip
 /outputs/
+
+# Rust
+/target/
