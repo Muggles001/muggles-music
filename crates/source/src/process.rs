@@ -29,7 +29,7 @@ pub(crate) enum CallError {
     Lost,
 }
 
-/// 与一个脚本进程的连接。丢弃时断开，对方随即退出。
+/// 与一个脚本进程的连接。关闭或丢弃时断开，对方随即退出。
 pub(crate) struct Process {
     socket: StdStream,
     outgoing: mpsc::UnboundedSender<String>,
@@ -101,10 +101,17 @@ impl Process {
     }
 }
 
+impl Process {
+    /// 立即断开，正在等待的请求得到 [`CallError::Lost`]。
+    pub fn close(&self) {
+        // 对方可能已经断开
+        let _ = self.socket.shutdown(Shutdown::Both);
+    }
+}
+
 impl Drop for Process {
     fn drop(&mut self) {
-        // 取消任务不会立即释放套接字，直接关闭才能保证启动新进程前旧进程已收到通知
-        let _ = self.socket.shutdown(Shutdown::Both);
+        self.close();
         self.tasks.iter().for_each(JoinHandle::abort);
     }
 }

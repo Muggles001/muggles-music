@@ -64,6 +64,15 @@ struct Running {
     crashes: Vec<Instant>,
 }
 
+impl Running {
+    /// 请求可能还持有进程，只丢弃不足以让它退出。
+    fn stop(&mut self) {
+        if let Some(process) = self.process.take() {
+            process.close();
+        }
+    }
+}
+
 impl Sources {
     /// 读取当前音源。脚本进程在第一次使用时才启动。
     pub fn open(store: Arc<Store>, http: Http, launcher: Launcher) -> Result<Self, SourceError> {
@@ -103,7 +112,7 @@ impl Sources {
     pub async fn import(&self, address: &str) -> Result<SourceInfo, SourceError> {
         let mut source = self.download(address).await?;
         let mut running = self.running.lock().await;
-        running.process = None;
+        running.stop();
         let (process, capabilities) = self.launch(&source).await.map_err(load_error)?;
         if !PLATFORM_ORDER.iter().any(|platform| capabilities.get(platform.code()).is_some()) {
             return Err(SourceError::NoSupportedPlatform);
@@ -123,7 +132,8 @@ impl Sources {
         let Some(source) = self.store.credentials().restore_previous_source()? else { return Ok(None) };
         let restored = info(&source);
         self.replace_active(Some(source));
-        *running = Running::default();
+        running.stop();
+        running.crashes.clear();
         self.health.send_replace(SourceHealth::Normal);
         Ok(Some(restored))
     }
@@ -133,7 +143,8 @@ impl Sources {
         let mut running = self.running.lock().await;
         self.store.credentials().remove_sources()?;
         self.replace_active(None);
-        *running = Running::default();
+        running.stop();
+        running.crashes.clear();
         self.health.send_replace(SourceHealth::Normal);
         Ok(())
     }
@@ -213,7 +224,7 @@ impl Sources {
 
     /// 断开当前进程；崩溃过于频繁时停止自动重启。
     fn discard(&self, running: &mut Running, error: &CallError) {
-        running.process = None;
+        running.stop();
         if !matches!(error, CallError::Lost) {
             return;
         }

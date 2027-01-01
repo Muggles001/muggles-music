@@ -271,6 +271,17 @@ async fn a_cancelled_request_does_not_disturb_the_next_one() {
     assert_eq!(app.launches.load(Ordering::Relaxed), 1);
 }
 
+#[tokio::test]
+async fn importing_moves_waiting_requests_to_the_new_source() {
+    let app = App::with_script("new Promise(() => {})").await;
+
+    let (address, imported) = tokio::join!(app.resolve(), app.import(script("第二个", BY_ID)));
+
+    imported.unwrap();
+    assert_eq!(address.unwrap(), "http://play.test/wy/456/320k");
+    assert_eq!(app.launches.load(Ordering::Relaxed), 2);
+}
+
 #[test]
 fn an_endless_script_ends_when_the_connection_closes() {
     let (mut ours, theirs) = UnixStream::pair().unwrap();
