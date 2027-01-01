@@ -17,7 +17,10 @@ set_target() { # Rust 目标名 clang 目标名
     export "CARGO_TARGET_${upper}_LINKER=$tools/$2$min_sdk-clang"
     export "CC_$name=$tools/$2$min_sdk-clang"
     export "AR_$name=$tools/llvm-ar"
+    export "BINDGEN_EXTRA_CLANG_ARGS_$name=--sysroot=$tools/../sysroot --target=$2$min_sdk"
 }
+# 脚本引擎在编译时生成安卓绑定，需要 NDK 自带的 libclang
+export LIBCLANG_PATH="$tools/../lib"
 set_target aarch64-linux-android aarch64-linux-android
 set_target armv7-linux-androideabi armv7a-linux-androideabi
 set_target x86_64-linux-android x86_64-linux-android

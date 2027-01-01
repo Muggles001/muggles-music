@@ -13,18 +13,26 @@ model = { path = "crates/model" }
 net = { path = "crates/net" }
 store = { path = "crates/store" }
 
+aes = "0.9.4"
 android-activity = { version = "0.6", features = ["native-activity"] }
 android_logger = { version = "0.15", default-features = false }
+base64 = "0.23.1"
 bytes = "1"
+cbc = { version = "0.2.1", features = ["alloc", "block-padding"] }
+getrandom = { version = "0.4.4", features = ["sys_rng"] }
 log = "0.4"
+md-5 = "0.11.0"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 reqwest = { version = "0.13.6", default-features = false, features = ["gzip", "http2", "rustls-no-provider", "stream"] }
+rquickjs = { version = "0.15.0", default-features = false, features = ["std"] }
+rsa = { version = "0.10.0", default-features = false, features = ["encoding", "std"] }
 roxmltree = "0.21.3"
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.158", features = ["preserve_order"] }
-sha2 = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
 tempfile = "3"
 thiserror = "2.0.30"
 tokio = { version = "1.55.1", features = ["time"] }
