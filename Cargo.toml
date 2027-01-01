@@ -11,15 +11,22 @@ publish = false
 [workspace.dependencies]
 model = { path = "crates/model" }
 
+bytes = "1"
 log = "0.4"
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+reqwest = { version = "0.13.6", default-features = false, features = ["gzip", "http2", "rustls-no-provider", "stream"] }
 roxmltree = "0.21.3"
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.158", features = ["preserve_order"] }
 sha2 = "0.10"
 tempfile = "3"
 thiserror = "2.0.30"
+tokio = { version = "1.55.1", features = ["time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 url = "2"
+webpki-roots = "1.0.12"
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
