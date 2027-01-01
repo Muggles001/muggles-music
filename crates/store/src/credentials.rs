@@ -59,6 +59,7 @@ impl fmt::Debug for SourceScript {
 }
 
 impl SourceScript {
+    /// 脚本内容与记录的摘要相符。
     pub(crate) fn is_intact(&self) -> bool {
         let digest: String = Sha256::digest(&self.script).iter().map(|byte| format!("{byte:02x}")).collect();
         digest == self.sha256
@@ -114,6 +115,43 @@ impl Credentials<'_> {
         read_source(&self.store.private(), ACTIVE)
     }
 
+    /// 启用新音源，原来的保留为上一个音源。重复启用同一份脚本不影响上一个。
+    pub fn activate_source(&self, source: &SourceScript) -> Result<(), StoreError> {
+        let mut connection = self.store.private();
+        let transaction = connection.transaction()?;
+        if let Some(current) = read_source(&transaction, ACTIVE)?
+            && current.sha256 != source.sha256
+        {
+            write_source(&transaction, PREVIOUS, &current)?;
+        }
+        write_source(&transaction, ACTIVE, source)?;
+        Ok(transaction.commit()?)
+    }
+
+    /// 换回上一个音源，当前的变为上一个。没有可用的上一个音源时不做改动并返回 `None`。
+    pub fn restore_previous_source(&self) -> Result<Option<SourceScript>, StoreError> {
+        let mut connection = self.store.private();
+        let transaction = connection.transaction()?;
+        let Some(previous) = read_source(&transaction, PREVIOUS)? else { return Ok(None) };
+        match read_source(&transaction, ACTIVE)? {
+            Some(current) => write_source(&transaction, PREVIOUS, &current)?,
+            None => remove_source(&transaction, PREVIOUS)?,
+        }
+        write_source(&transaction, ACTIVE, &previous)?;
+        transaction.commit()?;
+        Ok(Some(previous))
+    }
+
+    /// 删除全部音源，并清除后端模式，由用户重新选择。
+    pub fn remove_sources(&self) -> Result<(), StoreError> {
+        let mut connection = self.store.private();
+        let transaction = connection.transaction()?;
+        remove_source(&transaction, ACTIVE)?;
+        remove_source(&transaction, PREVIOUS)?;
+        remove_entry(&transaction, BACKEND_MODE)?;
+        Ok(transaction.commit()?)
+    }
+
     pub fn previous_source(&self) -> Result<Option<SourceScript>, StoreError> {
         read_source(&self.store.private(), PREVIOUS)
     }
@@ -134,6 +172,11 @@ pub(crate) fn write_source(connection: &Connection, slot: &str, source: &SourceS
         "INSERT OR REPLACE INTO source_script (slot, info, script) VALUES (?1, ?2, ?3)",
         params![slot, serde_json::to_string(source)?, source.script],
     )?;
+    Ok(())
+}
+
+fn remove_source(connection: &Connection, slot: &str) -> Result<(), StoreError> {
+    connection.execute("DELETE FROM source_script WHERE slot = ?1", [slot])?;
     Ok(())
 }
 

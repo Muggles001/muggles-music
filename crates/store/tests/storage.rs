@@ -4,7 +4,8 @@ use std::{fs, path::Path};
 
 use model::{BackendMode, FailureKind, Playlist, Song, UserLists};
 use rusqlite::Connection;
-use store::{Account, Store, StoreNotice, keys};
+use sha2::{Digest, Sha256};
+use store::{Account, SourceScript, Store, StoreNotice, keys};
 use tempfile::tempdir;
 
 fn song(id: &str) -> Song {
@@ -170,4 +171,54 @@ fn signing_out_keeps_the_server_address() {
     assert_eq!(store.credentials().account().unwrap(), expected);
     assert_eq!(store.credentials().backend_mode().unwrap(), Some(BackendMode::LxServer));
     assert!(!format!("{account:?}").contains("music"));
+}
+
+fn source(script: &str) -> SourceScript {
+    let sha256 = Sha256::digest(script).iter().map(|byte| format!("{byte:02x}")).collect();
+    SourceScript { name: script.to_owned(), sha256, script: script.to_owned(), ..SourceScript::default() }
+}
+
+#[test]
+fn activating_a_source_keeps_the_one_before_it() {
+    let dir = tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap().store;
+    let credentials = store.credentials();
+    assert_eq!(credentials.restore_previous_source().unwrap(), None);
+
+    credentials.activate_source(&source("A")).unwrap();
+    credentials.activate_source(&source("B")).unwrap();
+    credentials.activate_source(&source("B")).unwrap();
+    assert_eq!(credentials.previous_source().unwrap().unwrap().name, "A");
+
+    assert_eq!(credentials.restore_previous_source().unwrap().unwrap().name, "A");
+    assert_eq!(credentials.active_source().unwrap().unwrap().name, "A");
+    assert_eq!(credentials.previous_source().unwrap().unwrap().name, "B");
+}
+
+#[test]
+fn a_damaged_previous_source_is_not_restored() {
+    let dir = tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap().store;
+    store.credentials().activate_source(&source("A")).unwrap();
+    store.credentials().activate_source(&source("B")).unwrap();
+    Connection::open(dir.path().join("no_backup/muggles-v3-private.db"))
+        .unwrap()
+        .execute("UPDATE source_script SET script = 'x' WHERE slot = 'previous'", [])
+        .unwrap();
+
+    assert_eq!(store.credentials().restore_previous_source().unwrap(), None);
+    assert_eq!(store.credentials().active_source().unwrap().unwrap().name, "B");
+}
+
+#[test]
+fn removing_sources_also_clears_the_mode() {
+    let dir = tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap().store;
+    store.credentials().activate_source(&source("A")).unwrap();
+    store.credentials().set_backend_mode(BackendMode::DirectSource).unwrap();
+
+    store.credentials().remove_sources().unwrap();
+
+    assert_eq!(store.credentials().active_source().unwrap(), None);
+    assert_eq!(store.credentials().backend_mode().unwrap(), None);
 }
