@@ -1,0 +1,19 @@
+[package]
+name = "visual"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+glow.workspace = true
+log.workspace = true
+lyrics.workspace = true
+model.workspace = true
+parley.workspace = true
+swash.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
