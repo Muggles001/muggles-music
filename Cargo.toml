@@ -9,8 +9,16 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+model = { path = "crates/model" }
+
+log = "0.4"
+roxmltree = "0.21.3"
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.158", features = ["preserve_order"] }
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2.0.30"
 url = "2"
 
 [workspace.lints.clippy]
