@@ -14,7 +14,7 @@
 
 ## 最新版本
 
-当前版本为 [`v2.0.3`](https://github.com/Muggles001/muggles-music/releases/tag/v2.0.3)。本版新增跨平台歌单导入、歌单管理与收藏视图，并统一手机扫码入口和 TV 遥控器焦点行为。
+当前版本为 [`v2.0.4`](https://github.com/Muggles001/muggles-music/releases/tag/v2.0.4)。本版更换直连模式中已失效的平台接口，恢复酷狗与咪咕搜索、酷我歌词，并补全咪咕歌单和 QQ 音乐排行榜的歌曲。
 
 发布页提供 Android 5.0（API 21）及以上可安装的通用 APK。`v1.0.2` 已启用新的发布证书；已安装 `v1.0.2` 及之后版本的用户可以直接覆盖更新。
 
@@ -78,7 +78,7 @@ bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 
 ## AI 创作声明
 
-麻瓜音乐独立维护版的代码与文档修改由 OpenAI Codex 纯 AI 生成和实施，功能由项目维护者进行实机验证。上游项目及其既有代码不属于该声明范围。
+麻瓜音乐独立维护版的代码与文档修改由 AI 生成和实施，功能由项目维护者进行实机验证。上游项目及其既有代码不属于该声明范围。
 
 ## 开源协议
 
