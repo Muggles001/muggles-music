@@ -1,6 +1,7 @@
 package top.boluofan.musictv.catalog.direct;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -21,13 +22,17 @@ public final class DirectHttpTransport {
     private final OkHttpClient client;
 
     public DirectHttpTransport() {
-        client = new OkHttpClient.Builder()
+        this(new OkHttpClient.Builder()
                 .callTimeout(25, TimeUnit.SECONDS)
                 .connectTimeout(12, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
-                .build();
+                .build());
+    }
+
+    DirectHttpTransport(OkHttpClient client) {
+        this.client = client;
     }
 
     public JsonObject getJson(String url) throws IOException {
@@ -36,6 +41,12 @@ public final class DirectHttpTransport {
 
     public JsonObject getJson(String url, Map<String, String> headers) throws IOException {
         return parseObject(getText(url, headers));
+    }
+
+    public JsonArray getJsonArray(String url) throws IOException {
+        JsonElement parsed = parse(getText(url, Collections.emptyMap()));
+        if (!parsed.isJsonArray()) throw new IOException("接口返回的不是 JSON 数组");
+        return parsed.getAsJsonArray();
     }
 
     public JsonObject postJson(String url, JsonObject body, Map<String, String> headers)
@@ -50,12 +61,14 @@ public final class DirectHttpTransport {
     }
 
     private JsonObject parseObject(String text) throws IOException {
+        JsonElement parsed = parse(text);
+        if (!parsed.isJsonObject()) throw new IOException("接口返回的不是 JSON 对象");
+        return parsed.getAsJsonObject();
+    }
+
+    private static JsonElement parse(String text) throws IOException {
         try {
-            JsonElement parsed = new JsonParser().parse(text);
-            if (!parsed.isJsonObject()) throw new IOException("接口返回的不是 JSON 对象");
-            return parsed.getAsJsonObject();
-        } catch (IOException error) {
-            throw error;
+            return new JsonParser().parse(text);
         } catch (Exception error) {
             throw new IOException("音乐目录响应解析失败", error);
         }

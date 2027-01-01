@@ -26,6 +26,10 @@ import top.boluofan.musictv.catalog.direct.DirectPlatformCatalog;
 public final class TxCatalog implements DirectPlatformCatalog {
     private static final Gson GSON = new Gson();
 
+    // 榜单接口每次最多返回 50 首
+    private static final int BOARD_BATCH = 50;
+    private static final int BOARD_MAX_SONGS = 300;
+
     private final DirectHttpTransport transport;
 
     public TxCatalog(DirectHttpTransport transport) {
@@ -135,12 +139,21 @@ public final class TxCatalog implements DirectPlatformCatalog {
 
     @Override
     public List<MusicInfo> boardSongs(String id, int page) throws IOException {
-        String url = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_toplist_cp.fcg?topid=" + encode(id)
-                + "&page=detail&type=top&song_begin=0&song_num=300&g_tk=5381&uin=0"
-                + "&format=json&inCharset=utf-8&outCharset=utf-8&notice=0"
-                + "&platform=h5&needNewCode=1";
         Map<String, String> headers = Collections.singletonMap("Referer", "https://y.qq.com/");
-        JsonArray wrapped = array(transport.getJson(url, headers), "songlist");
+        JsonArray wrapped = new JsonArray();
+        int total = BOARD_MAX_SONGS;
+        while (wrapped.size() < total) {
+            String url = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_toplist_cp.fcg?topid=" + encode(id)
+                    + "&page=detail&type=top&song_begin=" + wrapped.size()
+                    + "&song_num=" + BOARD_BATCH + "&g_tk=5381&uin=0"
+                    + "&format=json&inCharset=utf-8&outCharset=utf-8&notice=0"
+                    + "&platform=h5&needNewCode=1";
+            JsonObject root = transport.getJson(url, headers);
+            JsonArray batch = array(root, "songlist");
+            if (batch.size() == 0) break;
+            wrapped.addAll(batch);
+            total = Math.min(integer(root, "total_song_num", 0), BOARD_MAX_SONGS);
+        }
         JsonArray songs = new JsonArray();
         for (JsonElement item : wrapped) {
             if (!item.isJsonObject()) continue;

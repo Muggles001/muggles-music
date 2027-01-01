@@ -59,7 +59,7 @@ public class SongScraper {
         final String finalPotentialArtist = potentialArtist;
         final String finalPotentialTitle = potentialTitle;
 
-        api.search(finalQuery, 1, 5).enqueue(new Callback<JsonObject>() {
+        api.cloudSearch(finalQuery, 1, 5, 0).enqueue(new Callback<JsonObject>() {
             @Override
             public void onResponse(Call<JsonObject> call, Response<JsonObject> response) {
                 try {
@@ -138,14 +138,10 @@ public class SongScraper {
         });
     }
 
-    private String getArtistFromJson(JsonObject song) {
+    static String getArtistFromJson(JsonObject song) {
         if (song.has("ar")) {
             JsonArray ar = song.getAsJsonArray("ar");
             if (ar.size() > 0) return ar.get(0).getAsJsonObject().get("name").getAsString();
-        }
-        if (song.has("artists")) {
-            JsonArray artists = song.getAsJsonArray("artists");
-            if (artists.size() > 0) return artists.get(0).getAsJsonObject().get("name").getAsString();
         }
         return "";
     }

@@ -93,12 +93,10 @@ public final class KwCatalog implements DirectPlatformCatalog {
     @Override
     public LyricInfo lyric(Map<String, String> params) throws IOException {
         String songId = params == null ? "" : params.get("songmid");
-        Map<String, String> headers = Collections.singletonMap("User-Agent",
-                "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36"
-                        + " Chrome/120.0.0.0 Mobile Safari/537.36");
         JsonObject data = object(transport.getJson(
-                "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=" + encode(songId),
-                headers), "data");
+                "https://kuwo.cn/openapi/v1/www/lyric/getlyric?musicId=" + encode(songId)
+                        + "&httpsStatus=1",
+                Collections.singletonMap("Referer", "https://kuwo.cn/")), "data");
         StringBuilder lyric = new StringBuilder();
         for (JsonElement element : array(data, "lrclist")) {
             if (!element.isJsonObject()) continue;
@@ -136,8 +134,12 @@ public final class KwCatalog implements DirectPlatformCatalog {
                 decode(first(raw, "ARTIST", "artist")).replace("&", "、"));
         song.addProperty("albumName", decode(first(raw, "ALBUM", "album")));
         song.addProperty("albumId", first(raw, "ALBUMID", "albumid", "albumId"));
-        song.addProperty("img",
-                normalizePic(first(raw, "prob_albumpic", "albumpic", "pic")));
+        String cover = first(raw, "prob_albumpic", "albumpic", "pic");
+        String coverPath = first(raw, "web_albumpic_short");
+        if (cover.isEmpty() && !coverPath.isEmpty()) {
+            cover = "https://img3.kuwo.cn/star/albumcover/" + coverPath;
+        }
+        song.addProperty("img", normalizePic(cover));
         song.addProperty("interval",
                 formatDuration(longFirst(raw, "DURATION", "duration", "song_duration")));
 

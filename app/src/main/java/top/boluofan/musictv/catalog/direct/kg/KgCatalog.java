@@ -40,11 +40,9 @@ public final class KgCatalog implements DirectPlatformCatalog {
 
     @Override
     public List<MusicInfo> search(String keyword, int page, int limit) throws IOException {
-        String url = "https://songsearch.kugou.com/song_search_v2?keyword=" + encode(keyword)
-                + "&page=" + page + "&pagesize=" + limit
-                + "&userid=0&clientver=&platform=WebFilter&filter=2&iscorrection=1"
-                + "&privilege_filter=0&area_code=1";
-        return mapSongs(array(object(transport.getJson(url), "data"), "lists"));
+        String url = "http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword="
+                + encode(keyword) + "&page=" + page + "&pagesize=" + limit + "&showtype=1";
+        return mapSongs(array(object(transport.getJson(url), "data"), "info"));
     }
 
     @Override

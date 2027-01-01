@@ -23,6 +23,12 @@ import top.boluofan.musictv.catalog.direct.DirectPlatformCatalog;
 public final class MgCatalog implements DirectPlatformCatalog {
     private static final Gson GSON = new Gson();
 
+    // 搜索接口忽略 pageSize，固定每页 20 首
+    private static final int SEARCH_BATCH = 20;
+    // 歌单接口每次最多返回 50 首
+    private static final int PLAYLIST_BATCH = 50;
+    private static final int PLAYLIST_BATCHES_PER_PAGE = 20;
+
     private final DirectHttpTransport transport;
 
     public MgCatalog(DirectHttpTransport transport) {
@@ -31,18 +37,20 @@ public final class MgCatalog implements DirectPlatformCatalog {
 
     @Override
     public List<MusicInfo> search(String keyword, int page, int limit) throws IOException {
-        String searchSwitch = "{\"song\":1,\"album\":0,\"singer\":0,\"tagSong\":0,"
-                + "\"mvSong\":0,\"songlist\":0,\"bestShow\":0}";
-        String url = "https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/search_all.do"
-                + "?isCopyright=1&isCorrect=1&pageNo=" + page + "&pageSize=" + limit
-                + "&searchSwitch=" + encode(searchSwitch) + "&sort=0&text=" + encode(keyword);
-        JsonArray nested = array(object(transport.getJson(url), "songResultData"), "resultList");
-        JsonArray flattened = new JsonArray();
-        for (JsonElement group : nested) {
-            if (!group.isJsonArray()) continue;
-            for (JsonElement song : group.getAsJsonArray()) flattened.add(song);
+        int start = Math.max(0, page - 1) * limit;
+        int end = start + limit;
+        JsonArray songs = new JsonArray();
+        for (int batch = start / SEARCH_BATCH; batch * SEARCH_BATCH < end; batch++) {
+            String url = "https://app.c.nf.migu.cn/pc/resource/song/item/search/v1.0?text="
+                    + encode(keyword) + "&pageNo=" + (batch + 1) + "&pageSize=" + SEARCH_BATCH;
+            JsonArray found = transport.getJsonArray(url);
+            for (int i = 0; i < found.size(); i++) {
+                int position = batch * SEARCH_BATCH + i;
+                if (position >= start && position < end) songs.add(found.get(i));
+            }
+            if (found.size() < SEARCH_BATCH) break;
         }
-        return mapSongs(flattened);
+        return mapSongs(songs);
     }
 
     @Override
@@ -61,9 +69,18 @@ public final class MgCatalog implements DirectPlatformCatalog {
     public Playlist playlistDetail(String rawId, int page) throws IOException {
         String id = normalizeNumericId(rawId);
         Map<String, String> headers = headers();
-        String songsUrl = "https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0"
-                + "?pageNo=" + page + "&pageSize=1000&playlistId=" + encode(id);
-        JsonObject songData = object(transport.getJson(songsUrl, headers), "data");
+        JsonArray songs = new JsonArray();
+        int total = 0;
+        int firstBatch = Math.max(0, page - 1) * PLAYLIST_BATCHES_PER_PAGE + 1;
+        for (int batch = firstBatch; batch < firstBatch + PLAYLIST_BATCHES_PER_PAGE; batch++) {
+            String songsUrl = "https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0"
+                    + "?pageNo=" + batch + "&pageSize=" + PLAYLIST_BATCH
+                    + "&playlistId=" + encode(id);
+            JsonObject songData = object(transport.getJson(songsUrl, headers), "data");
+            total = Math.max(total, integer(songData, "totalCount", 0));
+            songs.addAll(array(songData, "songList"));
+            if (batch * PLAYLIST_BATCH >= total) break;
+        }
         String infoUrl = "https://c.musicapp.migu.cn/MIGUM3.0/resource/playlist/v2.0"
                 + "?playlistId=" + encode(id);
         JsonObject info = object(transport.getJson(infoUrl, headers), "data");
@@ -74,8 +91,8 @@ public final class MgCatalog implements DirectPlatformCatalog {
         playlist.setPicUrl(string(object(info, "imgItem"), "img", ""));
         playlist.setDesc(string(info, "summary", ""));
         playlist.setCreator(string(info, "ownerName", ""));
-        playlist.setSongCount(integer(songData, "totalCount", 0));
-        playlist.setSongs(mapSongs(array(songData, "songList")));
+        playlist.setSongCount(total);
+        playlist.setSongs(mapSongs(songs));
         return playlist;
     }
 
@@ -143,7 +160,9 @@ public final class MgCatalog implements DirectPlatformCatalog {
         song.addProperty("copyrightId", first(raw, "copyrightId"));
         song.addProperty("lrcUrl", first(raw, "lrcUrl", "lyricUrl"));
         song.addProperty("mrcUrl", first(raw, "mrcUrl", "mrcurl"));
-        song.addProperty("trcUrl", first(raw, "trcUrl"));
+        String trcUrl = first(raw, "trcUrl");
+        if (trcUrl.isEmpty()) trcUrl = first(object(raw, "ext"), "trcUrl");
+        song.addProperty("trcUrl", trcUrl);
         String image = first(raw, "img3", "img2", "img1");
         JsonArray imageItems = array(raw, "imgItems");
         if (image.isEmpty() && imageItems.size() > 0 && imageItems.get(0).isJsonObject()) {
