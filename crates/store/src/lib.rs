@@ -12,11 +12,13 @@ mod database;
 mod error;
 mod library;
 mod migrate;
+mod session;
 mod settings;
 mod store;
 
 pub use credentials::{Account, Credentials, SourceScript};
 pub use error::StoreError;
 pub use library::Library;
+pub use session::{SavedSession, Session};
 pub use settings::{BrowseMotion, Setting, SettingValue, Settings, keys};
 pub use store::{Opened, Store, StoreNotice};

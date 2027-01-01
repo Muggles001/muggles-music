@@ -5,7 +5,7 @@ use std::{fs, path::Path};
 use model::{BackendMode, FailureKind, Playlist, Song, UserLists};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
-use store::{Account, SourceScript, Store, StoreNotice, keys};
+use store::{Account, SavedSession, SourceScript, Store, StoreNotice, keys};
 use tempfile::tempdir;
 
 fn song(id: &str) -> Song {
@@ -221,4 +221,30 @@ fn removing_sources_also_clears_the_mode() {
 
     assert_eq!(store.credentials().active_source().unwrap(), None);
     assert_eq!(store.credentials().backend_mode().unwrap(), None);
+}
+
+#[test]
+fn playback_resumes_where_it_stopped() {
+    let dir = tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap().store;
+    assert_eq!(store.session().load().unwrap(), None);
+    store.session().save_queue(&["a", "b", "c"].map(song)).unwrap();
+    store.session().save_queue(&["d", "e"].map(song)).unwrap();
+    store.session().save_progress(1, 61_500, "shuffle").unwrap();
+    drop(store);
+
+    let saved = Store::open(dir.path()).unwrap().store.session().load().unwrap().unwrap();
+    let expected =
+        SavedSession { songs: vec![song("d"), song("e")], current: 1, position_ms: 61_500, mode: "shuffle".to_owned() };
+    assert_eq!(saved, expected);
+}
+
+#[test]
+fn saved_position_outside_the_queue_is_corrected() {
+    let dir = tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap().store;
+    store.session().save_progress(9, 0, "").unwrap();
+    assert_eq!(store.session().load().unwrap(), None);
+    store.session().save_queue(&["a", "b"].map(song)).unwrap();
+    assert_eq!(store.session().load().unwrap().unwrap().current, 1);
 }

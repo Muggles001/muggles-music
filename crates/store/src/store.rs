@@ -7,14 +7,22 @@ use std::{
 
 use rusqlite::Connection;
 
-use crate::{Credentials, Library, Settings, StoreError, backup::Backups, credentials, database, library, migrate};
+use crate::{
+    Credentials, Library, Session, Settings, StoreError, backup::Backups, credentials, database, library, migrate,
+};
 
-const MAIN_UPGRADES: database::Upgrades = &["
+const MAIN_UPGRADES: database::Upgrades = &[
+    "
     CREATE TABLE entry (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE library (part TEXT NOT NULL, position INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (part, position));
     CREATE TABLE lyric_offset (source TEXT NOT NULL, song_id TEXT NOT NULL, offset_ms INTEGER NOT NULL, PRIMARY KEY (source, song_id));
     CREATE TABLE migration (part TEXT PRIMARY KEY);
-"];
+",
+    "
+    CREATE TABLE queue (position INTEGER PRIMARY KEY, json TEXT NOT NULL);
+    CREATE TABLE playback (id INTEGER PRIMARY KEY CHECK (id = 0), current INTEGER NOT NULL, position_ms INTEGER NOT NULL, mode TEXT NOT NULL);
+",
+];
 
 const PRIVATE_UPGRADES: database::Upgrades = &["
     CREATE TABLE entry (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -96,6 +104,10 @@ impl Store {
 
     pub fn settings(&self) -> Settings<'_> {
         Settings { store: self }
+    }
+
+    pub fn session(&self) -> Session<'_> {
+        Session { store: self }
     }
 
     pub fn credentials(&self) -> Credentials<'_> {
