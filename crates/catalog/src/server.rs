@@ -60,7 +60,12 @@ impl LxServer {
         Self { store, http, address }
     }
 
-    /// 请求播放地址。
+    /// 服务器地址，以 `/` 结尾。
+    pub fn address(&self) -> &str {
+        self.address.as_str()
+    }
+
+    /// 请求播放地址，可能是相对于 [`Self::address`] 的路径。
     pub async fn music_url(&self, song: &Song, quality: Quality) -> Result<String, CatalogError> {
         let mut info = json!({
             "source": song.source().unwrap_or_default(),
