@@ -7,22 +7,38 @@
 
     <application
         android:allowBackup="true"
+        android:banner="@drawable/banner"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:hasCode="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="麻瓜音乐"
         android:usesCleartextTraffic="true">
 
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask">
+            <meta-data android:name="android.app.lib_name" android:value="muggles" />
+        </activity>
+
+        <!-- v2 的启动入口。沿用它，升级后桌面上已固定的图标才不会失效 -->
+        <activity-alias
+            android:name="top.boluofan.musictv.ui.main.MainActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <!-- NativeActivity 读取的是启动入口自己的配置，不会沿用目标页面的 -->
             <meta-data android:name="android.app.lib_name" android:value="muggles" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <service
+            android:name=".SourceService"
+            android:exported="false"
+            android:process=":source_runtime" />
     </application>
 </manifest>

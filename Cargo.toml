@@ -11,6 +11,8 @@ publish = false
 [workspace.dependencies]
 model = { path = "crates/model" }
 net = { path = "crates/net" }
+platform = { path = "crates/platform" }
+source = { path = "crates/source" }
 store = { path = "crates/store" }
 
 aes = "0.9.4"
@@ -20,6 +22,8 @@ base64 = "0.23.1"
 bytes = "1"
 cbc = { version = "0.2.1", features = ["alloc", "block-padding"] }
 getrandom = { version = "0.4.4", features = ["sys_rng"] }
+jni = "0.22.5"
+libc = "0.2"
 log = "0.4"
 md-5 = "0.11.0"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
