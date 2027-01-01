@@ -1,6 +1,5 @@
 /// 支持的音乐平台。代号与 LX 生态一致，也用于存储和请求。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum MusicPlatform {
     Kuwo,
     Kugou,

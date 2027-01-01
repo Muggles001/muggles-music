@@ -27,6 +27,11 @@ impl Playlist {
         Self { songs: Some(Vec::new()), raw }
     }
 
+    /// 由来源给出的 JSON 建立，歌曲列表格式不对时返回 `None`。
+    pub fn from_json(raw: serde_json::Map<String, Value>) -> Option<Self> {
+        serde_json::from_value(Value::Object(raw)).ok()
+    }
+
     pub fn id(&self) -> Option<Cow<'_, str>> {
         scalar(&self.raw, "id")
     }
