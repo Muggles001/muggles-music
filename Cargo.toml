@@ -23,6 +23,7 @@ android_logger = { version = "0.15", default-features = false }
 base64 = "0.23.1"
 bytes = "1"
 cbc = { version = "0.2.1", features = ["alloc", "block-padding"] }
+flate2 = "1"
 getrandom = { version = "0.4.4", features = ["sys_rng"] }
 jni = "0.22.5"
 libc = "0.2"

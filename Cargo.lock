@@ -259,6 +259,7 @@ name = "catalog"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "flate2",
  "model",
  "net",
  "serde_json",

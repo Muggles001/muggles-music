@@ -99,15 +99,48 @@ pub(super) async fn lyric(client: &Client, song: &Song) -> Result<LyricText, Cat
 }
 
 async fn lyric_by_id(client: &Client, id: &str) -> Result<LyricText, CatalogError> {
-    let url = format!("https://music.163.com/api/song/lyric?id={id}&lv=1&kv=1&tv=-1");
+    let url = format!("https://music.163.com/api/song/lyric/v1?id={id}&cp=false&lv=0&tv=0&rv=0&yv=0");
     let root = client.get_json(&url, DESKTOP).await?;
     let part = |name: &str| text(&root[name], &["lyric"]);
     Ok(LyricText {
-        original: part("lrc"),
+        original: part("lrc").lines().map(|line| credit(line).unwrap_or_else(|| line.to_owned()) + "\n").collect(),
         translation: part("tlyric"),
         romanization: part("romalrc"),
-        word_timed: part("klyric"),
+        word_timed: part("yrc").lines().filter_map(word_timed_line).collect(),
     })
+}
+
+/// 作者信息写成 JSON：`{"t":毫秒,"c":[{"tx":"作词: "},{"tx":"名字"}]}`。
+fn credit(line: &str) -> Option<String> {
+    let raw: Value = serde_json::from_str(line).ok().filter(Value::is_object)?;
+    let names: String = items(&raw["c"]).iter().map(|piece| text(piece, &["tx"])).collect();
+    Some(format!("[{},0]{names}", number(&raw, &["t"]).max(0)))
+}
+
+/// 把 `[开始,时长](开始,时长,0)字` 中的逐字时间改为 LX 的 `<距行首,时长>字`。
+fn word_timed_line(line: &str) -> Option<String> {
+    let (tag, mut rest) = line.strip_prefix('[')?.split_once(']')?;
+    let line_start: i64 = tag.split_once(',')?.0.parse().ok()?;
+    let mut output = format!("[{tag}]");
+    while let Some(at) = rest.find('(') {
+        let word = rest[at + 1..].split_once(')').and_then(|(tag, after)| {
+            let mut numbers = tag.split(',').map(|number| number.parse::<i64>().ok());
+            let times = (numbers.next()??, numbers.next()??);
+            (numbers.next()?.is_some() && numbers.next().is_none()).then_some((times, after))
+        });
+        output.push_str(&rest[..at]);
+        match word {
+            Some(((start, duration), after)) => {
+                output.push_str(&format!("<{},{duration}>", start.saturating_sub(line_start)));
+                rest = after;
+            }
+            None => {
+                output.push('(');
+                rest = &rest[at + 1..];
+            }
+        }
+    }
+    Some(output + rest + "\n")
 }
 
 /// 歌手和歌名都相同的优先，其次是歌手相同的，最后是第一个结果。
@@ -125,7 +158,7 @@ pub(crate) async fn find_by_name(client: &Client, name: &str) -> Result<Option<S
     // 分数相同时保留靠前的
     let Some(best) = found.iter().rev().max_by_key(|raw| score(raw)) else { return Ok(None) };
     // 没有歌词时封面仍然有用
-    let lyric = lyric_by_id(client, &encode(&text(best, &["id"]))).await.unwrap_or_default().original;
+    let lyric = lyric_by_id(client, &encode(&text(best, &["id"]))).await.unwrap_or_default();
     let cover_url = text(album(best), &["picUrl"]).replacen("http://", "https://", 1);
     Ok(Some(SongMatch { singer: first_singer(best), cover_url, lyric }))
 }
@@ -235,7 +268,9 @@ mod tests {
     #[tokio::test]
     async fn lyric_has_all_four_parts() {
         let (client, _) = Recording::client(&[
-            r#"{"lrc":{"lyric":"原"},"tlyric":{"lyric":"译"},"romalrc":{"lyric":"音"},"klyric":null}"#,
+            r#"{"lrc":{"lyric":"{\"t\":1000,\"c\":[{\"tx\":\"作词: \"},{\"tx\":\"甲\"}]}\n[00:02]原"},"tlyric":{"lyric":"译"},
+                "romalrc":{"lyric":"音"},"yrc":{"lyric":"{\"t\":0,\"c\":[]}\n[20,30](20,10,0)原(Live)(30,20,0)文\n"}}"#,
+            r#"{"lrc":{"lyric":"原"},"tlyric":null}"#,
         ]);
         let song = |id: &str| {
             Song::from_json(serde_json::json!({ "source": "wy", "songmid": id }).as_object().unwrap().clone())
@@ -243,7 +278,11 @@ mod tests {
         let found = lyric(&client, &song("1")).await.unwrap();
         assert_eq!(
             (&*found.original, &*found.translation, &*found.romanization, &*found.word_timed),
-            ("原", "译", "音", "")
+            ("[1000,0]作词: 甲\n[00:02]原\n", "译", "音", "[20,30]<0,10>原(Live)<10,20>文\n")
+        );
+        assert_eq!(
+            lyric(&client, &song("1")).await.unwrap(),
+            LyricText { original: "原\n".into(), ..LyricText::default() }
         );
         assert_eq!(lyric(&client, &song("local")).await.unwrap(), LyricText::default());
     }
@@ -257,8 +296,9 @@ mod tests {
         ]);
         let found = find_by_name(&client, "Jia - 歌(Live)[1080].flac").await.unwrap().unwrap();
         assert!(recording.url().contains("?s=Jia%20-%20%E6%AD%8C&type=1"));
-        assert!(recording.sent()[1].url.contains("lyric?id=3&"));
-        assert_eq!(found, SongMatch { singer: "jia".into(), cover_url: "https://p".into(), lyric: "词".into() });
+        assert!(recording.sent()[1].url.contains("lyric/v1?id=3&"));
+        let lyric = LyricText { original: "词\n".into(), ..LyricText::default() };
+        assert_eq!(found, SongMatch { singer: "jia".into(), cover_url: "https://p".into(), lyric });
     }
 
     #[test]

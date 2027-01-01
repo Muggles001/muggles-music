@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use super::Boards;
 use crate::{
     CatalogError, PlaylistPage,
-    client::Client,
+    client::{Client, Headers},
     has_more,
     read::{PlaylistFields, SongFields, base64_text, duration, encode, items, names, number, or, plain, songs, text},
 };
@@ -21,6 +21,8 @@ pub(super) const BOARDS: Boards = &[
     ("3", "欧美榜"),
     ("16", "韩国榜"),
 ];
+
+const REFERER: Headers<'static> = &[("Referer", "https://y.qq.com/portal/player.html")];
 
 pub(super) async fn search(client: &Client, keyword: &str, page: u32, limit: u32) -> Result<Vec<Song>, CatalogError> {
     let body = json!({
@@ -113,19 +115,34 @@ pub(super) async fn playlist_detail(client: &Client, id: &str) -> Result<Option<
 }
 
 pub(super) async fn lyric(client: &Client, song: &Song) -> Result<LyricText, CatalogError> {
+    let id = song.songmid().unwrap_or_default();
+    let param = json!({ "songMID": id, "trans": 1, "roma": 1, "qrc": 0, "crypt": 0 });
+    let request =
+        json!({ "module": "music.musichallSong.PlayLyricInfo", "method": "GetPlayLyricInfo", "param": param });
+    let body = json!({ "comm": { "ct": 24, "cv": 0 }, "req": request });
+    let reply = client.post_json("https://u.y.qq.com/cgi-bin/musicu.fcg", REFERER, &body).await;
+    if let Some(lyric) =
+        reply.ok().map(|root| decode_lyric(&root["req"]["data"])).filter(|lyric| !lyric.original.is_empty())
+    {
+        return Ok(lyric);
+    }
+    // 旧接口没有译文，但限制访问的情况较少
     let url = format!(
         "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid={}&g_tk=5381&loginUin=0&hostUin=0&format=json\
          &inCharset=utf8&outCharset=utf-8&platform=yqq",
-        encode(&song.songmid().unwrap_or_default())
+        encode(&id)
     );
-    let root = client.get_json(&url, &[("Referer", "https://y.qq.com/portal/player.html")]).await?;
-    let decoded = |name| base64_text(&text(&root, &[name]));
-    Ok(LyricText {
+    client.get_json(&url, REFERER).await.map(|root| decode_lyric(&root))
+}
+
+fn decode_lyric(raw: &Value) -> LyricText {
+    let decoded = |name| base64_text(&text(raw, &[name]));
+    LyricText {
         original: decoded("lyric"),
         translation: decoded("trans"),
         romanization: decoded("roma"),
         word_timed: String::new(),
-    })
+    }
 }
 
 fn song(raw: &Value) -> Song {
@@ -217,7 +234,9 @@ mod tests {
     async fn playlist_and_lyric_are_decoded() {
         let (client, recording) = Recording::client(&[
             r#"{"cdlist":[{"dissname":"歌单","desc":"一<br>二","songlist":[{"mid":"M1"}]}]}"#,
+            "{}",
             r#"{"lyric":"WzAwOjAxXeatjA==","trans":""}"#,
+            r#"{"req":{"data":{"lyric":"WzAwOjAxXeatjA==","trans":"WzAwOjAxXeivkQ=="}}}"#,
             r#"{"playlist":{"data":{"total":100,"v_playlist":[{"tid":8,"title":"广场","song_ids":[1,2]}]}}}"#,
         ]);
         let playlist = playlist_detail(&client, "42").await.unwrap().unwrap();
@@ -225,8 +244,10 @@ mod tests {
         assert_eq!(recording.sent()[0].headers[1].1, "https://y.qq.com/n/yqq/playsquare/42.html");
         let song = playlist.songs.unwrap().remove(0);
         assert_eq!(lyric(&client, &song).await.unwrap().original, "[00:01]歌");
+        assert_eq!(lyric(&client, &song).await.unwrap().translation, "[00:01]译");
+        assert_eq!(recording.sent()[3].body["req"]["param"]["songMID"], "M1");
         let page = playlists(&client, 2).await.unwrap();
-        assert!(page.has_more && recording.sent()[2].url.contains("%22sin%22%3A36%2C"));
+        assert!(page.has_more && recording.sent()[4].url.contains("%22sin%22%3A36%2C"));
         assert_eq!(page.playlists[0].song_count(), 2);
     }
 }

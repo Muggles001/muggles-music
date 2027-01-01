@@ -1,5 +1,6 @@
 //! 直接访问各音乐平台。每个平台一个文件，在这里登记。
 
+mod krc;
 mod kugou;
 mod kuwo;
 mod migu;

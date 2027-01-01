@@ -109,10 +109,14 @@ pub(crate) fn query(pairs: &[(&str, &str)]) -> String {
     pairs.join("&")
 }
 
-/// Base64 内容无效时返回空字符串。
-pub(crate) fn base64_text(text: &str) -> String {
+/// Base64 内容无效时返回空内容。
+pub(crate) fn base64(text: &str) -> Vec<u8> {
     let compact: String = text.split_ascii_whitespace().collect();
-    BASE64.decode(compact).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
+    BASE64.decode(compact).unwrap_or_default()
+}
+
+pub(crate) fn base64_text(text: &str) -> String {
+    String::from_utf8_lossy(&base64(text)).into_owned()
 }
 
 pub(crate) fn duration(seconds: i64) -> String {

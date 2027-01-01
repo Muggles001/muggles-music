@@ -49,7 +49,7 @@ pub struct PlaylistPage {
 pub struct SongMatch {
     pub singer: String,
     pub cover_url: String,
-    pub lyric: String,
+    pub lyric: LyricText,
 }
 
 impl Catalog {

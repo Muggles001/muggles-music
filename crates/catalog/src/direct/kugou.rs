@@ -1,14 +1,14 @@
 use model::{LyricText, MusicPlatform, Playlist, Song};
 use serde_json::Value;
 
-use super::Boards;
+use super::{Boards, krc};
 use crate::{
     CatalogError, PlaylistPage,
     client::Client,
     has_more,
     read::{
-        PlaylistFields, SongFields, bare_id, base64_text, duration, encode, items, names, number, or, plain, seconds,
-        songs, text,
+        PlaylistFields, SongFields, bare_id, base64, duration, encode, items, names, number, or, plain, seconds, songs,
+        text,
     },
 };
 
@@ -109,12 +109,18 @@ pub(super) async fn lyric(client: &Client, song: &Song) -> Result<LyricText, Cat
     );
     let root = client.get_json(&url, &[]).await?;
     let Some(candidate) = items(&root["candidates"]).first() else { return Ok(LyricText::default()) };
-    let url = format!(
-        "http://lyrics.kugou.com/download?ver=1&client=pc&id={}&accesskey={}&fmt=lrc&charset=utf8",
-        encode(&text(candidate, &["id"])),
-        encode(&text(candidate, &["accesskey"]))
-    );
-    let original = base64_text(&text(&client.get_json(&url, &[]).await?, &["content"]));
+    let (id, key) = (encode(&text(candidate, &["id"])), encode(&text(candidate, &["accesskey"])));
+    let download = async |format: &str| {
+        let url = format!(
+            "http://lyrics.kugou.com/download?ver=1&client=pc&id={id}&accesskey={key}&fmt={format}&charset=utf8"
+        );
+        client.get_json(&url, &[]).await.map(|root| base64(&text(&root, &["content"])))
+    };
+    // 逐字歌词不可用时仍有普通歌词
+    if let Some(lyric) = download("krc").await.ok().and_then(|content| krc::read(&content)) {
+        return Ok(lyric);
+    }
+    let original = String::from_utf8_lossy(&download("lrc").await?).into_owned();
     Ok(LyricText { original, ..LyricText::default() })
 }
 
@@ -179,6 +185,8 @@ fn playlist(raw: &Value) -> Option<Playlist> {
 
 #[cfg(test)]
 mod tests {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
     use super::*;
     use crate::client::tests::Recording;
 
@@ -229,16 +237,18 @@ mod tests {
 
     #[tokio::test]
     async fn lyric_is_found_then_downloaded() {
-        let (client, recording) = Recording::client(&[
-            r#"{"candidates":[{"id":7,"accesskey":"K"}]}"#,
-            r#"{"content":"WzAwOjAxXeatjA=="}"#,
-            "{}",
-        ]);
+        let found = r#"{"candidates":[{"id":7,"accesskey":"K"}]}"#;
+        let word_timed = STANDARD.encode(krc::tests::pack("[10,20]<0,10,0>歌"));
+        let word_timed = serde_json::json!({ "content": word_timed }).to_string();
+        let plain = r#"{"content":"WzAwOjAxXeatjA=="}"#;
+        let (client, recording) = Recording::client(&[found, &word_timed, found, "{}", plain, "{}"]);
         let song = r#"{"source":"kg","name":"歌","hash":"H","interval":"03:45"}"#;
         let song = Song::from_json(serde_json::from_str(song).unwrap());
-        assert_eq!(lyric(&client, &song).await.unwrap().original, "[00:01]歌");
+        assert_eq!(lyric(&client, &song).await.unwrap().word_timed, "[10,20]<0,10,0>歌");
         assert!(recording.url().ends_with("&hash=H&timelength=225000&lrctxt=1"));
-        assert!(recording.sent()[1].url.contains("id=7&accesskey=K"));
+        assert!(recording.sent()[1].url.contains("id=7&accesskey=K&fmt=krc"));
+        assert_eq!(lyric(&client, &song).await.unwrap().original, "[00:01]歌");
+        assert!(recording.sent()[4].url.contains("&fmt=lrc"));
         assert_eq!(lyric(&client, &song).await.unwrap(), LyricText::default());
     }
 }

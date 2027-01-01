@@ -77,9 +77,42 @@ pub(super) async fn lyric(client: &Client, song: &Song) -> Result<LyricText, Cat
     let id = song.songmid().unwrap_or_default();
     let url = format!("https://kuwo.cn/openapi/v1/www/lyric/getlyric?musicId={}&httpsStatus=1", encode(&id));
     let root = client.get_json(&url, &[("Referer", "https://kuwo.cn/")]).await?;
-    let lines = items(&root["data"]["lrclist"]).iter().filter(|line| line.is_object());
-    let original = lines.map(|line| format!("{}{}\n", time_tag(&line["time"]), text(line, &["lineLyric"]))).collect();
-    Ok(LyricText { original, ..LyricText::default() })
+    let lines = items(&root["data"]["lrclist"]).iter();
+    let lines = lines.map(|line| (time_tag(&line["time"]), text(line, &["lineLyric"])));
+    let (original, translation) = split_translation(lines.filter(|(_, text)| !text.trim().is_empty()).collect());
+    let join = |lines: Vec<TimedText>| lines.into_iter().map(|(time, text)| time + &text + "\n").collect();
+    Ok(LyricText { original: join(original), translation: join(translation), ..LyricText::default() })
+}
+
+/// 时间标签和文字。
+type TimedText = (String, String);
+
+/// 有译文的歌曲把译文放在每句原文之后，标的却是下一句原文的时间。
+fn split_translation(lines: Vec<TimedText>) -> (Vec<TimedText>, Vec<TimedText>) {
+    let repeated = lines.windows(2).filter(|pair| pair[0].0 == pair[1].0).count();
+    if repeated * 4 < lines.len() {
+        return (lines, Vec::new());
+    }
+    let (mut original, mut translation) = (Vec::<TimedText>::new(), Vec::new());
+    let mut take_translation = |original: &mut Vec<TimedText>| {
+        if let [.., (time, _), _] = &original[..] {
+            let time = time.clone();
+            translation.extend(original.pop().map(|(_, text)| (time, text)));
+        }
+    };
+    let mut follows_translated = false;
+    for line in lines {
+        follows_translated = original.last().is_some_and(|last| last.0 == line.0);
+        if follows_translated {
+            take_translation(&mut original);
+        }
+        original.push(line);
+    }
+    // 最后一句译文之后没有原文
+    if !follows_translated {
+        take_translation(&mut original);
+    }
+    (original, translation)
 }
 
 fn time_tag(time: &Value) -> String {
@@ -188,6 +221,18 @@ mod tests {
         ]);
         let song = Song::from_json(serde_json::from_str(r#"{"source":"kw","songmid":"15"}"#).unwrap());
         assert_eq!(lyric(&client, &song).await.unwrap().original, "[01:01.50]一\n[00:00.00]零\n");
+    }
+
+    #[test]
+    fn mixed_translations_are_separated_from_the_original() {
+        let lines = |raw: &[(&str, &str)]| raw.iter().map(|(time, text)| ((*time).into(), (*text).into())).collect();
+        let mixed = [("0", "作词"), ("1", "A"), ("2", "甲"), ("2", "B"), ("3", "乙"), ("3", "C"), ("4", "丙")];
+        let (original, translation) = split_translation(lines(&mixed));
+        assert_eq!(original, lines(&[("0", "作词"), ("1", "A"), ("2", "B"), ("3", "C")]));
+        assert_eq!(translation, lines(&[("1", "甲"), ("2", "乙"), ("3", "丙")]));
+
+        let duet = [("1", "A"), ("2", "B"), ("3", "C"), ("3", "D"), ("4", "E")];
+        assert_eq!(split_translation(lines(&duet)), (lines(&duet), Vec::new()));
     }
 
     #[tokio::test]
