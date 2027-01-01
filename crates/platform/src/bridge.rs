@@ -7,7 +7,7 @@ use std::{
         unix::net::UnixStream,
     },
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::OnceLock,
+    sync::{Arc, OnceLock, PoisonError, RwLock},
     thread,
 };
 
@@ -17,16 +17,19 @@ use jni::{
     jni_mangle, jni_sig, jni_str,
     objects::{JClass, JLongArray, JString},
     refs::Global,
-    sys::jint,
+    sys::{jint, jlong},
 };
 
-use crate::DeviceTier;
+use crate::{DeviceTier, MediaEvent, NowPlaying};
 
 /// 脚本引擎自身最多用 1 MB，其余留给解析和加密。
 const SOURCE_STACK_BYTES: usize = 4 * 1024 * 1024;
 
 /// 自建线程只能找到系统类，因此由 Java 一侧把这个类交过来保存。
 static BRIDGE: OnceLock<Global<JClass<'static>>> = OnceLock::new();
+
+type MediaListener = Arc<dyn Fn(MediaEvent) + Send + Sync>;
+static MEDIA_LISTENER: RwLock<Option<MediaListener>> = RwLock::new(None);
 
 unsafe extern "Rust" {
     fn source_main(stream: UnixStream);
@@ -59,6 +62,85 @@ pub fn run_source<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, s
         Ok(())
     })
     .resolve::<LogErrorAndDefault>();
+}
+
+#[jni_mangle("top.boluofan.musictv.NativeBridge")]
+pub fn on_media_event<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, event: jint, position_ms: jlong) {
+    env.with_env(|_| -> Result<(), Error> {
+        let listener = MEDIA_LISTENER.read().unwrap_or_else(PoisonError::into_inner).clone();
+        if let (Some(listener), Some(event)) = (listener, media_event(event, position_ms)) {
+            listener(event);
+        }
+        Ok(())
+    })
+    .resolve::<LogErrorAndDefault>();
+}
+
+fn media_event(event: jint, position_ms: jlong) -> Option<MediaEvent> {
+    Some(match event {
+        1 => MediaEvent::Play,
+        2 => MediaEvent::Pause,
+        3 => MediaEvent::Next,
+        4 => MediaEvent::Previous,
+        5 => MediaEvent::Seek(u64::try_from(position_ms).unwrap_or(0)),
+        6 => MediaEvent::Stop,
+        7 => MediaEvent::FocusLost,
+        8 => MediaEvent::FocusPaused,
+        9 => MediaEvent::FocusReturned,
+        10 => MediaEvent::OutputRemoved,
+        11 => MediaEvent::TaskRemoved,
+        _ => return None,
+    })
+}
+
+/// 接收系统的播放操作，替换之前设置的。`listener` 在系统线程上运行，不能阻塞。
+pub fn on_media_event_received(listener: impl Fn(MediaEvent) + Send + Sync + 'static) {
+    *MEDIA_LISTENER.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(listener));
+}
+
+/// 在系统播放面板中显示，并让应用在后台继续运行。正在播放时会取得音频焦点。
+pub fn show_playback(playing: &NowPlaying) {
+    let shown = call(|env, bridge| {
+        let (title, artist) = (env.new_string(&playing.title)?, env.new_string(&playing.artist)?);
+        let arguments = [
+            JValue::Object(&title),
+            JValue::Object(&artist),
+            JValue::Long(playing.duration_ms.map_or(-1, |duration| duration as jlong)),
+            JValue::Long(playing.position_ms as jlong),
+            JValue::Bool(playing.is_playing),
+            JValue::Bool(playing.is_buffering),
+        ];
+        let signature = jni_sig!("(Ljava/lang/String;Ljava/lang/String;JJZZ)V");
+        env.call_static_method(bridge, jni_str!("showPlayback"), signature, &arguments)?.v()
+    });
+    if let Err(error) = shown {
+        log::warn!("无法更新系统播放状态: {error}");
+    }
+}
+
+/// 从系统播放面板中移除，不再保持后台运行。
+pub fn hide_playback() {
+    let hidden =
+        call(|env, bridge| env.call_static_method(bridge, jni_str!("hidePlayback"), jni_sig!("()V"), &[])?.v());
+    if let Err(error) = hidden {
+        log::warn!("无法移除系统播放状态: {error}");
+    }
+}
+
+/// 系统的 API 级别，读取失败时为 0。
+pub fn sdk_version() -> i32 {
+    call(|env, _| env.get_static_field(jni_str!("android/os/Build$VERSION"), jni_str!("SDK_INT"), jni_sig!("I"))?.i())
+        .unwrap_or(0)
+}
+
+/// 让当前线程优先运行，避免界面繁忙时声音断续。
+pub fn raise_audio_priority() {
+    /// 与系统为音频线程规定的 `THREAD_PRIORITY_AUDIO` 相同。
+    const AUDIO: i32 = -16;
+    // SAFETY: 只影响当前线程，没有内存方面的前置条件。
+    if unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, AUDIO) } != 0 {
+        log::info!("无法提高播放线程的优先级");
+    }
 }
 
 /// 立即结束当前进程，不执行清理：其他线程可能还在运行，清理反而会崩溃。

@@ -11,6 +11,19 @@ import java.net.URISyntaxException;
 
 /** Java 与 Rust 之间唯一的接触点，与 crates/platform/src/bridge.rs 一一对应。 */
 final class NativeBridge {
+    // 与 bridge.rs 中 media_event 的编号相同
+    static final int PLAY = 1;
+    static final int PAUSE = 2;
+    static final int NEXT = 3;
+    static final int PREVIOUS = 4;
+    static final int SEEK = 5;
+    static final int STOP = 6;
+    static final int FOCUS_LOST = 7;
+    static final int FOCUS_PAUSED = 8;
+    static final int FOCUS_RETURNED = 9;
+    static final int OUTPUT_REMOVED = 10;
+    static final int TASK_REMOVED = 11;
+
     private static Context context;
     private static SourceConnection source;
 
@@ -29,6 +42,23 @@ final class NativeBridge {
 
     /** 接管 socket，在当前进程运行音源脚本，结束后退出进程。 */
     static native void runSource(int socket);
+
+    /** 把系统的播放操作交给 Rust。{@code positionMs} 只用于 {@link #SEEK}。 */
+    static native void onMediaEvent(int event, long positionMs);
+
+    static void sendMediaEvent(int event) {
+        onMediaEvent(event, 0);
+    }
+
+    private static void showPlayback(
+            String title, String artist, long durationMs, long positionMs, boolean isPlaying, boolean isBuffering) {
+        PlaybackService.show(
+                context, new PlaybackInfo(title, artist, durationMs, positionMs, isPlaying, isBuffering));
+    }
+
+    private static void hidePlayback() {
+        PlaybackService.hide();
+    }
 
     /** 接管 socket，并交给一个新的脚本进程。 */
     private static synchronized boolean startSource(int socket) {

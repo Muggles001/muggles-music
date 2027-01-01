@@ -10,7 +10,12 @@
 #[cfg(target_os = "android")]
 mod bridge;
 mod device;
+mod media;
 
 #[cfg(target_os = "android")]
-pub use bridge::{device_tier, exit_process, spawn_source_process, system_proxy};
+pub use bridge::{
+    device_tier, exit_process, hide_playback, on_media_event_received, raise_audio_priority, sdk_version,
+    show_playback, spawn_source_process, system_proxy,
+};
 pub use device::DeviceTier;
+pub use media::{MediaEvent, NowPlaying};
