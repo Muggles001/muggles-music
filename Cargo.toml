@@ -10,7 +10,11 @@ publish = false
 
 [workspace.dependencies]
 model = { path = "crates/model" }
+net = { path = "crates/net" }
+store = { path = "crates/store" }
 
+android-activity = { version = "0.6", features = ["native-activity"] }
+android_logger = { version = "0.15", default-features = false }
 bytes = "1"
 log = "0.4"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

@@ -1,0 +1,69 @@
+plugins {
+    id 'com.android.application' version '8.10.1'
+}
+
+// 界面、播放和数据都在 crates/ 的 Rust 动态库中，这里只负责打包。
+def allAbis = ['armeabi-v7a', 'arm64-v8a', 'x86_64']
+// 调试时可用 -Pabi=arm64-v8a 只编译一种架构
+def abis = project.hasProperty('abi') ? [project.property('abi')] : allAbis
+
+android {
+    namespace = 'top.boluofan.musictv'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId 'io.github.muggles001.mugglesmusic'
+        minSdk 26
+        targetSdk 36
+        versionCode 32
+        versionName '3.0.0'
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            include(*abis)
+            universalApk false
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def profile = variant.buildType == 'release' ? 'release' : 'debug'
+        def task = tasks.register("build${variant.name.capitalize()}RustLibrary", BuildRustLibrary) {
+            it.profile = profile
+            it.abis = abis
+            script = file('../scripts/build-android-lib.sh')
+            output = layout.buildDirectory.dir("rust/${variant.name}")
+        }
+        variant.sources.jniLibs.addGeneratedSourceDirectory(task, { it.output })
+    }
+}
+
+// 是否需要重新编译由 Cargo 判断，因此每次都执行
+@UntrackedTask(because = 'Cargo 自己跟踪源码变化')
+abstract class BuildRustLibrary extends DefaultTask {
+    @Input
+    abstract Property<String> getProfile()
+
+    @Input
+    abstract ListProperty<String> getAbis()
+
+    @InputFile
+    abstract RegularFileProperty getScript()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutput()
+
+    @Inject
+    abstract ExecOperations getExecOperations()
+
+    @TaskAction
+    void build() {
+        execOperations.exec {
+            commandLine([script.get().asFile.path, profile.get(), output.get().asFile.path] + abis.get())
+        }
+    }
+}
